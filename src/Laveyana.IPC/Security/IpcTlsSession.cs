@@ -10,6 +10,8 @@ public sealed class IpcTlsSession : IAsyncDisposable
     private readonly SslStream _stream;
     private readonly bool _server;
     private int _exchangeStarted;
+    private int _disposed;
+    private IpcCapabilitySet? _localCapabilities;
 
     internal IpcTlsSession(SslStream stream, IpcTrustedPeer peer, bool server)
     {
@@ -43,17 +45,27 @@ public sealed class IpcTlsSession : IAsyncDisposable
             {
                 var remote = await codec.ReadCapabilitiesAsync(_stream, deadline.Token).ConfigureAwait(false);
                 await codec.WriteCapabilitiesAsync(_stream, local, deadline.Token).ConfigureAwait(false);
+                Volatile.Write(ref _localCapabilities, local);
                 return remote;
             }
             await codec.WriteCapabilitiesAsync(_stream, local, deadline.Token).ConfigureAwait(false);
-            return await codec.ReadCapabilitiesAsync(_stream, deadline.Token).ConfigureAwait(false);
+            var received = await codec.ReadCapabilitiesAsync(_stream, deadline.Token).ConfigureAwait(false);
+            Volatile.Write(ref _localCapabilities, local);
+            return received;
         }
         catch
         {
-            await _stream.DisposeAsync().ConfigureAwait(false);
+            await DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
-    public ValueTask DisposeAsync() => _stream.DisposeAsync();
+    internal bool HasNegotiatedCapabilities(IpcCapabilitySet local) =>
+        Volatile.Read(ref _disposed) == 0 && ReferenceEquals(Volatile.Read(ref _localCapabilities), local);
+
+    public ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
+        return _stream.DisposeAsync();
+    }
 }

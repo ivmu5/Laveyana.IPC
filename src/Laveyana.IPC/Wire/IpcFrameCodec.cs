@@ -184,6 +184,8 @@ public sealed class IpcFrameCodec
         await stream.FlushAsync(timeout.Token).ConfigureAwait(false);
     }
 
+    internal static JsonDocument ParsePayload(ReadOnlyMemory<byte> bytes) => Parse(bytes);
+
     private static JsonDocument Parse(ReadOnlyMemory<byte> bytes)
     {
         JsonDocument? document = null;
