@@ -1,0 +1,15 @@
+# IPC handoff — partial first-wave candidate
+
+Baseline master: 341f9f30fac2cefb04f1759c13c9cd5c3963e203.
+Feature branch: feature/ipc-bounded-core; use the actual PR head SHA when integrating.
+Package version unchanged: 0.26.12.1. No NuGet publication or release.
+
+Preserved scaffold: IpcRequest, IpcResponse, IpcStatus, PeerIdentity, IAuthenticatedConnection.
+
+New ports: Transport.IpcEndpoint(string componentId, Guid instanceId), Transport.ILocalIpcTransport.ConnectAsync/ListenAsync, WindowsPipeTransport(int maximumConnections = 4, TimeSpan? connectTimeout = null). Wire.IpcFrameCodec handles bounded request/response JSON; see docs/API/protocol.md and transport.md.
+
+Mapping: endpoint.ComponentId -> Registry canonical ComponentId; instanceId identifies a process launch and is not an installation ID. OperationId + ContractVersion -> Contracts OperationKey. PeerIdentity remains scaffold metadata, insufficient as a complete verified identity (installation/key binding still required). Security must provide authenticated identity and trust validation; Authorization must evaluate every call against the verified session and local recipient. No production session or dispatcher exists, so raw transport is not a production IPC service.
+
+Tests: existing dependency-free console checks extended with independent golden wire fixture, malformed/oversized/truncated frames, Windows child-process concurrent echo, duplicate listener rejection, cancellation and restart. Child echo intentionally bypasses authentication only in the checks project; it is not an application sample or production authorization path. Linux reports Windows-only checks skipped. CI results must be recorded against the tested head; presence of tests is not proof of success.
+
+Remaining gates: remote and alternate-user negative integration tests, authentication/negotiation, discovery, correlation and multiplexing, typed adapters, policy and revoke checks, subscriptions/streams, rate limits, load measurements, README and integration compatibility. No platform fallback or automatic retries.
