@@ -80,7 +80,21 @@ internal static class TlsChecks
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature |
             X509KeyUsageFlags.KeyEncipherment, true));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+        if (!OperatingSystem.IsWindows()) return certificate;
+
+        // Schannel cannot use the ephemeral key from CreateSelfSigned on this runner.
+        // Import a disposable test-only user key container (no PersistKeySet, no certificate-store install).
+        using (certificate)
+        {
+            string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            byte[] pfx = certificate.Export(X509ContentType.Pkcs12, password);
+            try
+            {
+                return X509CertificateLoader.LoadPkcs12(pfx, password, X509KeyStorageFlags.UserKeySet);
+            }
+            finally { CryptographicOperations.ZeroMemory(pfx); }
+        }
     }
 
     private static async Task WithPipesAsync(Func<Stream, Stream, CancellationToken, Task> test)
