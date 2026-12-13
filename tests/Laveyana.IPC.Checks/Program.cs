@@ -50,6 +50,8 @@ await ExpectAsync<InvalidDataException>(() => codec.ReadRequestAsync(oversized).
 using var truncated = new MemoryStream(Frame(golden)[..^1]);
 await ExpectAsync<EndOfStreamException>(() => codec.ReadRequestAsync(truncated).AsTask());
 
+await TlsChecks.RunAsync();
+
 if (OperatingSystem.IsWindows())
 {
     await CheckWindowsAsync();
