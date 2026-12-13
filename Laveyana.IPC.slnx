@@ -1,0 +1,8 @@
+<Solution>
+    <Folder Name="/src/">
+        <Project Path="src/Laveyana.IPC/Laveyana.IPC.csproj" />
+    </Folder>
+    <Folder Name="/tests/">
+        <Project Path="tests/Laveyana.IPC.Checks/Laveyana.IPC.Checks.csproj" />
+    </Folder>
+</Solution>
