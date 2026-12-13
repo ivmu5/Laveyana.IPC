@@ -1,0 +1,198 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+
+namespace Laveyana.IPC.Wire;
+
+/// <summary>Bounded request/response codec. Use only after authentication and negotiation.
+/// The caller must serialize writes and close the stream after any framing error or cancellation.</summary>
+public sealed class IpcFrameCodec
+{
+    public const int DefaultMaximumFrameBytes = 256 * 1024;
+    public const int MaximumAllowedFrameBytes = 1024 * 1024;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 32 };
+    private readonly int _maximum;
+    private readonly TimeSpan _timeout;
+
+    public IpcFrameCodec(int maximumFrameBytes = DefaultMaximumFrameBytes, TimeSpan? frameTimeout = null)
+    {
+        if (maximumFrameBytes is < 128 or > MaximumAllowedFrameBytes)
+            throw new ArgumentOutOfRangeException(nameof(maximumFrameBytes));
+        _maximum = maximumFrameBytes;
+        _timeout = frameTimeout ?? TimeSpan.FromSeconds(10);
+        if (_timeout <= TimeSpan.Zero || _timeout > TimeSpan.FromMinutes(2))
+            throw new ArgumentOutOfRangeException(nameof(frameTimeout));
+    }
+
+    public async ValueTask<IpcRequest?> ReadRequestAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        using var document = await ReadAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (document is null) return null;
+        var root = document.RootElement;
+        RequireShape(root, "request", 5);
+        var id = ReadId(root);
+        var operation = Property(root, "operationId");
+        var version = Property(root, "contractVersion");
+        if (operation.ValueKind != JsonValueKind.String ||
+            !IpcIdentifiers.IsCanonical(operation.GetString(), 160) ||
+            version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int v) || v <= 0)
+            throw new InvalidDataException("Invalid operation key.");
+        return new IpcRequest(id, operation.GetString()!, v, ReadPayload(root));
+    }
+
+    public async ValueTask<IpcResponse?> ReadResponseAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        using var document = await ReadAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (document is null) return null;
+        var root = document.RootElement;
+        RequireShape(root, "response", 4);
+        var id = ReadId(root);
+        var status = Property(root, "status");
+        if (status.ValueKind != JsonValueKind.Number || !status.TryGetInt32(out int s) ||
+            s < (int)IpcStatus.Succeeded || s > (int)IpcStatus.Cancelled)
+            throw new InvalidDataException("Invalid response status.");
+        return new IpcResponse(id, (IpcStatus)s, ReadPayload(root));
+    }
+
+    public ValueTask WriteRequestAsync(Stream stream, IpcRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.RequestId == Guid.Empty || !IpcIdentifiers.IsCanonical(request.OperationId, 160) ||
+            request.ContractVersion <= 0)
+            throw new InvalidDataException("Invalid request.");
+        return WriteAsync(stream, "request", request.RequestId, request.Payload, writer =>
+        {
+            writer.WriteString("operationId", request.OperationId);
+            writer.WriteNumber("contractVersion", request.ContractVersion);
+        }, cancellationToken);
+    }
+
+    public ValueTask WriteResponseAsync(Stream stream, IpcResponse response, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.RequestId == Guid.Empty || (int)response.Status < (int)IpcStatus.Succeeded ||
+            (int)response.Status > (int)IpcStatus.Cancelled)
+            throw new InvalidDataException("Invalid response.");
+        return WriteAsync(stream, "response", response.RequestId, response.Payload,
+            writer => writer.WriteNumber("status", (int)response.Status), cancellationToken);
+    }
+
+    private async ValueTask<JsonDocument?> ReadAsync(Stream stream, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(_timeout);
+        var prefix = new byte[4];
+        int first = await stream.ReadAsync(prefix.AsMemory(0, 1), timeout.Token).ConfigureAwait(false);
+        if (first == 0) return null;
+        await stream.ReadExactlyAsync(prefix.AsMemory(1), timeout.Token).ConfigureAwait(false);
+        int length = BinaryPrimitives.ReadInt32BigEndian(prefix);
+        if (length <= 0 || length > _maximum)
+            throw new InvalidDataException("Invalid frame length.");
+        var bytes = new byte[length];
+        await stream.ReadExactlyAsync(bytes.AsMemory(), timeout.Token).ConfigureAwait(false);
+        return Parse(bytes);
+    }
+
+    private async ValueTask WriteAsync(Stream stream, string kind, Guid id, ReadOnlyMemory<byte> payload,
+        Action<Utf8JsonWriter> fields, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        token.ThrowIfCancellationRequested();
+        if (payload.Length > _maximum) throw new InvalidDataException("Payload too large.");
+        using var document = payload.IsEmpty ? null : Parse(payload.ToArray());
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", kind);
+            writer.WriteString("requestId", id);
+            fields(writer);
+            writer.WritePropertyName("payload");
+            if (document is null) writer.WriteNullValue();
+            else document.RootElement.WriteTo(writer);
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+        if (buffer.WrittenCount > _maximum) throw new InvalidDataException("Frame too large.");
+        // Check the outgoing JSON with the same depth and property rules as the decoder.
+        using var checkedDocument = Parse(buffer.WrittenMemory);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(_timeout);
+        var prefix = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(prefix, buffer.WrittenCount);
+        await stream.WriteAsync(prefix.AsMemory(), timeout.Token).ConfigureAwait(false);
+        await stream.WriteAsync(buffer.WrittenMemory, timeout.Token).ConfigureAwait(false);
+        await stream.FlushAsync(timeout.Token).ConfigureAwait(false);
+    }
+
+    private static JsonDocument Parse(ReadOnlyMemory<byte> bytes)
+    {
+        JsonDocument? document = null;
+        try
+        {
+            _ = StrictUtf8.GetCharCount(bytes.Span);
+            document = JsonDocument.Parse(bytes, JsonOptions);
+            ValidateTree(document.RootElement);
+            return document;
+        }
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        {
+            document?.Dispose();
+            throw new InvalidDataException("Invalid JSON.", ex);
+        }
+        catch
+        {
+            document?.Dispose();
+            throw;
+        }
+    }
+
+    private static void ValidateTree(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name) || property.Name is "$type" or "$id" or "$ref" or "$values")
+                    throw new InvalidDataException("Duplicate or reserved JSON property.");
+                ValidateTree(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+            foreach (var item in element.EnumerateArray()) ValidateTree(item);
+        else if (element.ValueKind == JsonValueKind.String)
+            _ = element.GetString(); // force validation of escaped string values
+    }
+
+    private static void RequireShape(JsonElement root, string kind, int count)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            root.EnumerateObject().Count() != count ||
+            Property(root, "kind").ValueKind != JsonValueKind.String ||
+            Property(root, "kind").GetString() != kind)
+            throw new InvalidDataException("Unexpected message shape or kind.");
+    }
+
+    private static JsonElement Property(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) ? value : throw new InvalidDataException("Missing message field.");
+
+    private static Guid ReadId(JsonElement root)
+    {
+        var value = Property(root, "requestId");
+        if (value.ValueKind != JsonValueKind.String || !Guid.TryParseExact(value.GetString(), "D", out Guid id) ||
+            id == Guid.Empty)
+            throw new InvalidDataException("Invalid correlation identifier.");
+        return id;
+    }
+
+    private static ReadOnlyMemory<byte> ReadPayload(JsonElement root)
+    {
+        var payload = Property(root, "payload");
+        return payload.ValueKind == JsonValueKind.Null ? ReadOnlyMemory<byte>.Empty :
+            StrictUtf8.GetBytes(payload.GetRawText());
+    }
+}
