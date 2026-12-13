@@ -174,7 +174,13 @@ public sealed class IpcClientConnection : IAuthenticatedConnection
             Close();
             await _reader.ConfigureAwait(false);
         }
-        finally { await _session.DisposeAsync().ConfigureAwait(false); }
+        finally
+        {
+            // Close intentionally aborts the underlying transport before waiting for the reader.
+            // TLS cleanup may attempt a close notification on that already closed pipe.
+            try { await _session.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is ObjectDisposedException or IOException) { }
+        }
         // Calls already admitted can still be unwinding; do not dispose their shared semaphore/CTS.
         // Neither creates a native wait handle here, and both are reclaimed with this connection.
     }
