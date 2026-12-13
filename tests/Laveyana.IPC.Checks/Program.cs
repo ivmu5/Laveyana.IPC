@@ -50,6 +50,12 @@ await ExpectAsync<InvalidDataException>(() => codec.ReadRequestAsync(oversized).
 using var truncated = new MemoryStream(Frame(golden)[..^1]);
 await ExpectAsync<EndOfStreamException>(() => codec.ReadRequestAsync(truncated).AsTask());
 
+var capability = new IpcCapability("laveyana.common.ping", 1, IpcCapabilityKind.Query);
+await ExpectAsync<ArgumentException>(() => Task.FromResult(new IpcCapabilitySet([capability, capability])));
+await ExpectAsync<ArgumentException>(() => Task.FromResult(new IpcCapabilitySet([capability with { ContractVersion = 0 }])));
+await ExpectAsync<ArgumentException>(() => Task.FromResult(new IpcCapabilitySet([capability with { Kind = (IpcCapabilityKind)99 }])));
+await ExpectAsync<ArgumentException>(() => Task.FromResult(new IpcCapabilitySet(
+    Enumerable.Range(1, IpcCapabilitySet.MaximumCapabilities + 1).Select(v => capability with { ContractVersion = v }))));
 await DiscoveryChecks.RunAsync();
 await TlsChecks.RunAsync();
 
