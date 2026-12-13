@@ -72,8 +72,13 @@ public sealed class IpcDispatcher
                     request.RequestId, payload);
                 if (!registration.Validate(context.Payload)) return Status(IpcStatus.Rejected);
                 token.ThrowIfCancellationRequested();
-                if (await _authorization.EvaluateAsync(context, token).ConfigureAwait(false) != IpcAccessDecision.Allow)
+                IpcAccessDecision decision;
+                try { decision = await _authorization.EvaluateAsync(context, token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException and not StackOverflowException)
+                {
                     return Status(IpcStatus.Rejected);
+                }
+                if (decision != IpcAccessDecision.Allow) return Status(IpcStatus.Rejected);
                 token.ThrowIfCancellationRequested();
                 // Recheck identity after potentially asynchronous policy work.
                 if (!IsTrusted(session.Peer) || !session.HasNegotiatedCapabilities(_registry.Capabilities))

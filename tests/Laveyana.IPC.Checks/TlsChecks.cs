@@ -45,7 +45,9 @@ internal static class TlsChecks
                     throw new Exception("TLS peer identity mismatch.");
                 var ping = new IpcCapability("laveyana.common.ping", 1, IpcCapabilityKind.Query);
                 var other = new IpcCapability("laveyana.common.other", 2, IpcCapabilityKind.Event);
-                var serverExchange = accepted.ExchangeCapabilitiesAsync(new([ping]), token).AsTask();
+                var dispatchChecks = new DispatchChecks(server, client, ping);
+                await dispatchChecks.CheckBeforeNegotiationAsync(accepted, token);
+                var serverExchange = accepted.ExchangeCapabilitiesAsync(dispatchChecks.Dispatcher.Capabilities, token).AsTask();
                 var clientExchange = connected.ExchangeCapabilitiesAsync(new([other]), token).AsTask();
                 await Task.WhenAll(serverExchange, clientExchange);
                 if (!(await serverExchange).Supports(other) || !(await clientExchange).Supports(ping) ||
@@ -62,6 +64,7 @@ internal static class TlsChecks
                 var bytes = new byte[1];
                 await accepted.Stream.ReadExactlyAsync(bytes.AsMemory(), token);
                 if (bytes[0] != 42) throw new Exception("TLS data exchange failed.");
+                await dispatchChecks.RunAsync(accepted, token);
             }
             finally
             {

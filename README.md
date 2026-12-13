@@ -6,7 +6,7 @@ Windows-first local interprocess communication foundations for .NET 10. No MAUI 
 
 ## Status
 
-Experimental, not production-ready. Bounded JSON framing and a current-user Windows Named Pipes transport are implemented. The transport does not authenticate applications. An explicit mutual TLS adapter supports provisioned SPKI trust bindings; real Security, Contracts, Registry and Authorization integration, dispatch and subscriptions remain pending. A bounded post-TLS capability exchange is available; automatic derivation from registered handlers is pending. A local file-backed endpoint catalog provides renewable untrusted discovery hints; host heartbeat orchestration is pending. Do not expose application handlers directly to raw connections.
+Experimental, not production-ready. Bounded JSON framing and a current-user Windows Named Pipes transport are implemented. The transport does not authenticate applications. An explicit mutual TLS adapter supports provisioned SPKI trust bindings; real Security, Contracts, Registry and Authorization integration, subscriptions remain pending. A unary receiving dispatcher supports explicit registry-based handlers and mandatory authorization adapters; complete network session routing is pending. A bounded post-TLS capability exchange is available; automatic derivation from registered handlers is pending. A local file-backed endpoint catalog provides renewable untrusted discovery hints; host heartbeat orchestration is pending. Do not expose application handlers directly to raw connections.
 
 ## Build and checks
 
@@ -29,7 +29,7 @@ var endpoint = new IpcEndpoint("com.laveyana.lavpulse", Guid.NewGuid());
 Console.WriteLine(endpoint.PipeName);
 ```
 
-See [transport contract](docs/API/transport.md), [wire specification](docs/API/protocol.md) [authentication](docs/API/authentication.md), [discovery](docs/API/discovery.md), [capabilities](docs/API/capabilities.md) and [integration handoff](docs/integration/HANDOFF.md). Raw pipes require an authenticated and authorized session adapter before use for application operations. No TCP or automatic network fallback.
+See [transport contract](docs/API/transport.md), [wire specification](docs/API/protocol.md) [authentication](docs/API/authentication.md), [discovery](docs/API/discovery.md), [capabilities](docs/API/capabilities.md), [dispatch](docs/API/dispatch.md) and [integration handoff](docs/integration/HANDOFF.md). Raw pipes require an authenticated and authorized session adapter before use for application operations. No TCP or automatic network fallback.
 
 ## License
 
