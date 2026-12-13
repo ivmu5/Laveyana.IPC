@@ -6,7 +6,7 @@ Windows-first local interprocess communication foundations for .NET 10. No MAUI 
 
 ## Status
 
-Experimental, not production-ready. Bounded JSON framing and a current-user Windows Named Pipes transport are implemented. The transport does not authenticate applications. An explicit mutual TLS adapter supports provisioned SPKI trust bindings; real Security, Contracts, Registry and Authorization integration, subscriptions remain pending. A unary receiving dispatcher supports explicit registry-based handlers and mandatory authorization adapters; a bounded unary client and server connect the transport, TLS and dispatcher. Event/stream routing and real cross-library providers remain pending. A bounded post-TLS capability exchange is available; automatic derivation from registered handlers is pending. A local file-backed endpoint catalog provides renewable untrusted discovery hints; host heartbeat orchestration is pending. Do not expose application handlers directly to raw connections.
+Experimental, not production-ready. Bounded JSON framing and a current-user Windows Named Pipes transport are implemented. The transport does not authenticate applications. An explicit mutual TLS adapter supports provisioned SPKI trust bindings; real Security, Contracts, Registry and Authorization integration, real integrated providers remain pending. Dedicated Event/Stream subscription endpoints support pull-based bounded JSON items. A unary receiving dispatcher supports explicit registry-based handlers and mandatory authorization adapters; a bounded unary client and server connect the transport, TLS and dispatcher. Unified endpoint routing, proactive revocation and real cross-library providers remain pending. A bounded post-TLS capability exchange is available; automatic derivation from registered handlers is pending. A local file-backed endpoint catalog provides renewable untrusted discovery hints; host heartbeat orchestration is pending. Do not expose application handlers directly to raw connections.
 
 ## Build and checks
 
@@ -29,7 +29,7 @@ var endpoint = new IpcEndpoint("com.laveyana.lavpulse", Guid.NewGuid());
 Console.WriteLine(endpoint.PipeName);
 ```
 
-See [transport contract](docs/API/transport.md), [wire specification](docs/API/protocol.md) [authentication](docs/API/authentication.md), [discovery](docs/API/discovery.md), [capabilities](docs/API/capabilities.md), [dispatch](docs/API/dispatch.md), [connections](docs/API/connections.md) and [integration handoff](docs/integration/HANDOFF.md). Raw pipes require an authenticated and authorized session adapter before use for application operations. No TCP or automatic network fallback.
+See [transport contract](docs/API/transport.md), [wire specification](docs/API/protocol.md) [authentication](docs/API/authentication.md), [discovery](docs/API/discovery.md), [capabilities](docs/API/capabilities.md), [dispatch](docs/API/dispatch.md), [connections](docs/API/connections.md), [subscriptions](docs/API/subscriptions.md) and [integration handoff](docs/integration/HANDOFF.md). Raw pipes require an authenticated and authorized session adapter before use for application operations. No TCP or automatic network fallback.
 
 ## License
 

@@ -153,7 +153,12 @@ public sealed class IpcSubscriptionServer
             finally
             {
                 lifetime.Cancel();
-                if (source is not null) await source.DisposeAsync().ConfigureAwait(false);
+                if (source is not null)
+                {
+                    try { await source.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+                    { /* Host source cleanup failure must not stop unrelated subscriptions. */ }
+                }
             }
         }
         catch (Exception ex) when (ex is AuthenticationException or IOException or

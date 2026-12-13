@@ -107,6 +107,10 @@ internal static class TlsChecks
         await WithPipesAsync((serverPipe, clientPipe, token) =>
             ConnectionChecks.RunAsync(serverPipe, clientPipe, serverAuth, clientAuth, server, client, token));
 
+        foreach (var scenario in Enum.GetValues<SubscriptionChecks.Scenario>())
+            await WithPipesAsync((serverPipe, clientPipe, token) =>
+                SubscriptionChecks.RunAsync(serverPipe, clientPipe, serverAuth, clientAuth, server, client, scenario, token));
+
         Console.WriteLine("Mutual TLS and rejected trust/identity checks passed.");
     }
 

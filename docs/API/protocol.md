@@ -8,4 +8,6 @@ Exact request fields: kind ("request"), requestId (nonempty GUID D format), oper
 
 Golden request body: {"kind":"request","requestId":"00000000-0000-0000-0000-000000000001","operationId":"laveyana.common.ping","contractVersion":1,"payload":null}
 
-Subscription, stream, cancellation control frames, rate limits, retries and correlation lifecycle remain unspecified. The separate post-TLS capability frame is specified in capabilities.md. No automatic retries or exactly-once guarantee.
+Individual cancellation control frames, rate limits, retries and correlation lifecycle remain unspecified. The separate post-TLS capability frame is specified in capabilities.md. No automatic retries or exactly-once guarantee.
+
+Dedicated subscription endpoints extend the framing with subscribe, next, item and end messages; see subscriptions.md. Unary message shapes are unchanged.
