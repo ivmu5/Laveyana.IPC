@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
+using Laveyana.IPC.Subscriptions;
 
 namespace Laveyana.IPC.Wire;
 
@@ -26,12 +27,18 @@ public sealed class IpcFrameCodec
             throw new ArgumentOutOfRangeException(nameof(frameTimeout));
     }
 
-    public async ValueTask<IpcRequest?> ReadRequestAsync(Stream stream, CancellationToken cancellationToken = default)
+    public ValueTask<IpcRequest?> ReadRequestAsync(Stream stream, CancellationToken cancellationToken = default) =>
+        ReadRequestCoreAsync(stream, "request", cancellationToken);
+
+    internal ValueTask<IpcRequest?> ReadSubscriptionAsync(Stream stream, CancellationToken token) =>
+        ReadRequestCoreAsync(stream, "subscribe", token);
+
+    private async ValueTask<IpcRequest?> ReadRequestCoreAsync(Stream stream, string kind, CancellationToken cancellationToken)
     {
         using var document = await ReadAsync(stream, cancellationToken).ConfigureAwait(false);
         if (document is null) return null;
         var root = document.RootElement;
-        RequireShape(root, "request", 5);
+        RequireShape(root, kind, 5);
         var id = ReadId(root);
         var operation = Property(root, "operationId");
         var version = Property(root, "contractVersion");
@@ -56,13 +63,19 @@ public sealed class IpcFrameCodec
         return new IpcResponse(id, (IpcStatus)s, ReadPayload(root));
     }
 
-    public ValueTask WriteRequestAsync(Stream stream, IpcRequest request, CancellationToken cancellationToken = default)
+    public ValueTask WriteRequestAsync(Stream stream, IpcRequest request, CancellationToken cancellationToken = default) =>
+        WriteRequestCoreAsync(stream, request, "request", cancellationToken);
+
+    internal ValueTask WriteSubscriptionAsync(Stream stream, IpcRequest request, CancellationToken token) =>
+        WriteRequestCoreAsync(stream, request, "subscribe", token);
+
+    private ValueTask WriteRequestCoreAsync(Stream stream, IpcRequest request, string kind, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.RequestId == Guid.Empty || !IpcIdentifiers.IsCanonical(request.OperationId, 160) ||
             request.ContractVersion <= 0)
             throw new InvalidDataException("Invalid request.");
-        return WriteAsync(stream, "request", request.RequestId, request.Payload, writer =>
+        return WriteAsync(stream, kind, request.RequestId, request.Payload, writer =>
         {
             writer.WriteString("operationId", request.OperationId);
             writer.WriteNumber("contractVersion", request.ContractVersion);
@@ -77,6 +90,45 @@ public sealed class IpcFrameCodec
             throw new InvalidDataException("Invalid response.");
         return WriteAsync(stream, "response", response.RequestId, response.Payload,
             writer => writer.WriteNumber("status", (int)response.Status), cancellationToken);
+    }
+
+    internal async ValueTask<IpcSubscriptionFrame?> ReadSubscriptionFrameAsync(Stream stream, CancellationToken token)
+    {
+        using var document = await ReadAsync(stream, token).ConfigureAwait(false);
+        if (document is null) return null;
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || Property(root, "kind").ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("Invalid subscription frame.");
+        string? kind = Property(root, "kind").GetString();
+        if (kind is not ("next" or "item" or "end"))
+            throw new InvalidDataException("Unknown subscription frame.");
+        RequireShape(root, kind, kind == "end" ? 4 : 3);
+        Guid id = ReadId(root);
+        var payload = ReadPayload(root);
+        if (kind == "item") return new(id, IpcSubscriptionFrameKind.Item, IpcStatus.Unknown, payload);
+        if (!payload.IsEmpty) throw new InvalidDataException("Unexpected subscription payload.");
+        if (kind == "next") return new(id, IpcSubscriptionFrameKind.Next, IpcStatus.Unknown, payload);
+        var status = Property(root, "status");
+        if (status.ValueKind != JsonValueKind.Number || !status.TryGetInt32(out int s) ||
+            s < (int)IpcStatus.Succeeded || s > (int)IpcStatus.Cancelled)
+            throw new InvalidDataException("Invalid subscription status.");
+        return new(id, IpcSubscriptionFrameKind.End, (IpcStatus)s, payload);
+    }
+
+    internal ValueTask WriteSubscriptionFrameAsync(Stream stream, IpcSubscriptionFrame frame, CancellationToken token)
+    {
+        if (frame.RequestId == Guid.Empty) throw new InvalidDataException("Invalid subscription ID.");
+        return frame.Kind switch
+        {
+            IpcSubscriptionFrameKind.Next when frame.Payload.IsEmpty && frame.Status == IpcStatus.Unknown =>
+                WriteAsync(stream, "next", frame.RequestId, frame.Payload, _ => { }, token),
+            IpcSubscriptionFrameKind.Item when frame.Status == IpcStatus.Unknown =>
+                WriteAsync(stream, "item", frame.RequestId, frame.Payload, _ => { }, token),
+            IpcSubscriptionFrameKind.End when frame.Payload.IsEmpty && (int)frame.Status >= (int)IpcStatus.Succeeded &&
+                (int)frame.Status <= (int)IpcStatus.Cancelled =>
+                WriteAsync(stream, "end", frame.RequestId, frame.Payload, writer => writer.WriteNumber("status", (int)frame.Status), token),
+            _ => throw new InvalidDataException("Invalid subscription frame.")
+        };
     }
 
     internal async ValueTask<IpcCapabilitySet> ReadCapabilitiesAsync(Stream stream, CancellationToken token)
