@@ -36,6 +36,8 @@ public sealed class IpcDispatcher
         _slots = new SemaphoreSlim(maximumConcurrentCalls, maximumConcurrentCalls);
     }
 
+    public string RecipientComponentId => _recipient;
+
     public IpcCapabilitySet Capabilities => _registry.Capabilities;
 
     public async ValueTask<IpcResponse> DispatchAsync(IpcTlsSession session, IpcRequest request,
