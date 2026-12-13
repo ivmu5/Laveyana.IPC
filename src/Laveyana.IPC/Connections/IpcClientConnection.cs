@@ -160,7 +160,11 @@ public sealed class IpcClientConnection : IAuthenticatedConnection
                 completion.TrySetException(new IOException("IPC connection closed; execution outcome may be unknown."));
         }
         try { _stop.Cancel(); }
-        finally { _transport.Dispose(); }
+        finally
+        {
+            try { _transport.Dispose(); }
+            catch (IOException) { }
+        }
     }
 
     public async ValueTask DisposeAsync()

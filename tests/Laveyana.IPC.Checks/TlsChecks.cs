@@ -104,6 +104,9 @@ internal static class TlsChecks
             }
         });
 
+        await WithPipesAsync((serverPipe, clientPipe, token) =>
+            ConnectionChecks.RunAsync(serverPipe, clientPipe, serverAuth, clientAuth, server, client, token));
+
         Console.WriteLine("Mutual TLS and rejected trust/identity checks passed.");
     }
 
