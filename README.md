@@ -2,17 +2,13 @@
 
 English | [Русский](README.ru.md)
 
-Transport-neutral contracts for offline, authenticated interprocess communication.
+Windows-first local interprocess communication foundations for .NET 10. No MAUI or external network services.
 
 ## Status
 
-Initial scaffold, not production-ready. No MAUI, network services or other Laveyana packages required. Cross-library dependencies will be added after API agreement. Build and execution of checks are not yet verified.
-
-Request/response envelopes and an authenticated connection interface. No listening endpoints, transport, serialization, authentication, encryption or command execution is implemented.
+Experimental, not production-ready. Bounded JSON framing and a current-user Windows Named Pipes transport are implemented. The transport does not authenticate applications. Security, Contracts, Registry and Authorization integration, session negotiation, discovery, dispatch and subscriptions remain pending. Do not expose application handlers directly to raw connections.
 
 ## Build and checks
-
-Requires the .NET 10 SDK. Checks are a dependency-free console project; a nonzero exit code indicates failure. GitHub Actions builds on Windows and Linux, runs checks and retains NuGet packages as artifacts. Publishing to NuGet.org is not enabled.
 
 ```sh
 dotnet restore Laveyana.IPC.slnx
@@ -21,30 +17,20 @@ dotnet run --project tests/Laveyana.IPC.Checks -c Release --no-build
 dotnet pack src/Laveyana.IPC -c Release --no-build -o artifacts/packages
 ```
 
+The dependency-free checks include wire fixtures and, on Windows, two child processes, concurrent transport connections, duplicate listener rejection, cancellation and restart. Windows-only tests are explicitly skipped on other systems. Test echo is deliberately unauthenticated and is not an application example. Check CI for the exact commit before relying on results. NuGet publication is not enabled.
+
 ## API example
 
 ```csharp
-using Laveyana.IPC;
+using Laveyana.IPC.Transport;
 
-var request = new IpcRequest(Guid.NewGuid(),
-    "lavpulse.playback.volume.set", 1, ReadOnlyMemory<byte>.Empty);
-// Envelope example only; no connection or serialization is implemented.
+// Generate a process instance address; not a trust assertion.
+var endpoint = new IpcEndpoint("com.laveyana.lavpulse", Guid.NewGuid());
+Console.WriteLine(endpoint.PipeName);
 ```
 
-## Structure
-
-```text
-src/Laveyana.IPC/
-tests/Laveyana.IPC.Checks/
-.github/workflows/verify.yml
-Directory.Build.props
-Laveyana.IPC.slnx
-```
-
-## Next steps
-
-Integrate Registry, Contracts, Security and Authorization. Start with current-user Windows Named Pipes and standard mutually authenticated TLS via SslStream after threat-model review. Add discovery, framing, bounded queues, request correlation, cancellation, compatibility negotiation and receiving-side permission checks. No external network or mandatory coordinator.
+See [transport contract](docs/API/transport.md), [wire specification](docs/API/protocol.md) and [integration handoff](docs/integration/HANDOFF.md). Raw pipes require an authenticated and authorized session adapter before use for application operations. No TCP or automatic network fallback.
 
 ## License
 
-[MIT](LICENSE). This license applies to this library, not the end-user applications.
+[MIT](LICENSE).
