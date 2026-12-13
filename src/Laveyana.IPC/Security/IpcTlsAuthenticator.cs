@@ -82,7 +82,9 @@ public sealed class IpcTlsAuthenticator
             {
                 await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
                 {
-                    ServerCertificate = _certificate,
+                    ServerCertificateContext = SslStreamCertificateContext.Create(_certificate, null, offline: true),
+                    CertificateChainPolicy = CreateOfflineChainPolicy(),
+                    AllowTlsResume = false,
                     ClientCertificateRequired = true,
                     EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                     EncryptionPolicy = EncryptionPolicy.RequireEncryption,
@@ -96,6 +98,9 @@ public sealed class IpcTlsAuthenticator
                 {
                     TargetHost = "laveyana.ipc",
                     ClientCertificates = new X509CertificateCollection { _certificate },
+                    LocalCertificateSelectionCallback = (_, _, _, _, _) => _certificate,
+                    CertificateChainPolicy = CreateOfflineChainPolicy(),
+                    AllowTlsResume = false,
                     EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                     EncryptionPolicy = EncryptionPolicy.RequireEncryption,
                     ApplicationProtocols = [Protocol],
@@ -117,6 +122,14 @@ public sealed class IpcTlsAuthenticator
             throw;
         }
     }
+
+    // The local SPKI trust provider is authoritative; never fetch remote chain material.
+    private static X509ChainPolicy CreateOfflineChainPolicy() => new()
+    {
+        DisableCertificateDownloads = true,
+        RevocationMode = X509RevocationMode.NoCheck,
+        TrustMode = X509ChainTrustMode.CustomRootTrust
+    };
 
     public static string GetKeyId(X509Certificate2 certificate)
     {

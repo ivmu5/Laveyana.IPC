@@ -24,7 +24,21 @@ internal static class TlsChecks
             var connect = clientAuth.ConnectAsync(clientPipe, server, token).AsTask();
             try
             {
-                await Task.WhenAll(accept, connect);
+                var first = await Task.WhenAny(accept, connect);
+                if (!first.IsCompletedSuccessfully)
+                {
+                    serverPipe.Dispose();
+                    clientPipe.Dispose();
+                }
+                try { await Task.WhenAll(accept, connect); }
+                catch
+                {
+                    // Preserve both sides' errors; otherwise the server's cancellation can hide
+                    // the actual client-side Schannel error.
+                    Console.Error.WriteLine($"TLS accept: {accept.Status}; {accept.Exception}");
+                    Console.Error.WriteLine($"TLS connect: {connect.Status}; {connect.Exception}");
+                    throw;
+                }
                 var accepted = await accept;
                 var connected = await connect;
                 if (accepted.Peer != client || connected.Peer != server)
@@ -119,7 +133,7 @@ internal static class TlsChecks
         string name = "laveyana.ipc.tls.test." + Guid.NewGuid().ToString("N");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 65536, 65536);
         await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await Task.WhenAll(server.WaitForConnectionAsync(deadline.Token), client.ConnectAsync(deadline.Token));
