@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.Versioning;
 using System.Text;
 using Laveyana.IPC;
 using Laveyana.IPC.Transport;
@@ -83,13 +82,13 @@ static byte[] Frame(string body)
     return frame;
 }
 
-[SupportedOSPlatform("windows")]
 static async Task CheckWindowsAsync()
 {
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
     var endpoint = new IpcEndpoint("com.laveyana.ipccheck", Guid.NewGuid());
-    var transport = new WindowsPipeTransport(maximumConnections: 2);
+    ILocalIpcTransport transport = new WindowsPipeTransport(maximumConnections: 2);
     var codec = new IpcFrameCodec();
     int completed = 0;
     var bothConnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -156,11 +155,11 @@ static Process StartChild(Guid instanceId)
     return Process.Start(info) ?? throw new InvalidOperationException("Could not start child");
 }
 
-[SupportedOSPlatform("windows")]
 static async Task RunChildAsync(Guid instanceId)
 {
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-    var transport = new WindowsPipeTransport();
+    ILocalIpcTransport transport = new WindowsPipeTransport();
     await using var stream = await transport.ConnectAsync(new("com.laveyana.ipccheck", instanceId), timeout.Token);
     var codec = new IpcFrameCodec();
     var id = Guid.NewGuid();

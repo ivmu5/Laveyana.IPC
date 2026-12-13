@@ -32,11 +32,19 @@ public sealed class WindowsPipeTransport : ILocalIpcTransport
         cancellationToken.ThrowIfCancellationRequested();
         // The server name is deliberately fixed to the local machine.
         var pipe = new NamedPipeClientStream(".", endpoint.PipeName, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try
         {
             await pipe.ConnectAsync((int)Math.Ceiling(_connectTimeout.TotalMilliseconds), cancellationToken)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // .NET 10 CurrentUserOnly compares token Owner, which can be a group.
+            // Verify the actual pipe owner against the current user's SID before returning any stream.
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User ?? throw new UnauthorizedAccessException("Current user SID unavailable.");
+            var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+            if (!user.Equals(owner))
+                throw new UnauthorizedAccessException("IPC pipe is not owned by the current user.");
             return pipe;
         }
         catch
