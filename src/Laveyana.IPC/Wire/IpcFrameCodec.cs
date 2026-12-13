@@ -79,6 +79,56 @@ public sealed class IpcFrameCodec
             writer => writer.WriteNumber("status", (int)response.Status), cancellationToken);
     }
 
+    internal async ValueTask<IpcCapabilitySet> ReadCapabilitiesAsync(Stream stream, CancellationToken token)
+    {
+        using var document = await ReadAsync(stream, token).ConfigureAwait(false)
+            ?? throw new EndOfStreamException("Missing capabilities.");
+        var root = document.RootElement;
+        RequireShape(root, "capabilities", 2);
+        var entries = Property(root, "entries");
+        if (entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() > IpcCapabilitySet.MaximumCapabilities)
+            throw new InvalidDataException("Invalid capability count.");
+        var capabilities = new List<IpcCapability>();
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || entry.EnumerateObject().Count() != 3)
+                throw new InvalidDataException("Invalid capability shape.");
+            var operation = Property(entry, "operationId");
+            var version = Property(entry, "contractVersion");
+            var kind = Property(entry, "kind");
+            if (operation.ValueKind != JsonValueKind.String ||
+                version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int v) ||
+                kind.ValueKind != JsonValueKind.Number || !kind.TryGetInt32(out int k))
+                throw new InvalidDataException("Invalid capability.");
+            capabilities.Add(new(operation.GetString()!, v, (IpcCapabilityKind)k));
+        }
+        try { return new IpcCapabilitySet(capabilities); }
+        catch (ArgumentException ex) { throw new InvalidDataException("Invalid capability set.", ex); }
+    }
+
+    internal async ValueTask WriteCapabilitiesAsync(Stream stream, IpcCapabilitySet capabilities, CancellationToken token)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", "capabilities");
+            writer.WriteStartArray("entries");
+            foreach (var entry in capabilities.Entries)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("operationId", entry.OperationId);
+                writer.WriteNumber("contractVersion", entry.ContractVersion);
+                writer.WriteNumber("kind", (int)entry.Kind);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+        await WriteBufferAsync(stream, buffer.WrittenMemory, token).ConfigureAwait(false);
+    }
+
     private async ValueTask<JsonDocument?> ReadAsync(Stream stream, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -116,15 +166,21 @@ public sealed class IpcFrameCodec
             writer.WriteEndObject();
             writer.Flush();
         }
-        if (buffer.WrittenCount > _maximum) throw new InvalidDataException("Frame too large.");
+        await WriteBufferAsync(stream, buffer.WrittenMemory, token).ConfigureAwait(false);
+    }
+
+    private async ValueTask WriteBufferAsync(Stream stream, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (bytes.Length > _maximum) throw new InvalidDataException("Frame too large.");
         // Check the outgoing JSON with the same depth and property rules as the decoder.
-        using var checkedDocument = Parse(buffer.WrittenMemory);
+        using var checkedDocument = Parse(bytes);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(_timeout);
         var prefix = new byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(prefix, buffer.WrittenCount);
+        BinaryPrimitives.WriteInt32BigEndian(prefix, bytes.Length);
         await stream.WriteAsync(prefix.AsMemory(), timeout.Token).ConfigureAwait(false);
-        await stream.WriteAsync(buffer.WrittenMemory, timeout.Token).ConfigureAwait(false);
+        await stream.WriteAsync(bytes, timeout.Token).ConfigureAwait(false);
         await stream.FlushAsync(timeout.Token).ConfigureAwait(false);
     }
 

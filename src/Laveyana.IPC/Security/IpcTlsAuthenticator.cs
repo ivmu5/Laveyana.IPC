@@ -109,7 +109,7 @@ public sealed class IpcTlsAuthenticator
             // Recheck the binding after the handshake in case trust changed during negotiation.
             if (_trust.Resolve(peer.KeyId) != peer)
                 throw new AuthenticationException("IPC peer trust changed.");
-            return new IpcTlsSession(ssl, peer);
+            return new IpcTlsSession(ssl, peer, server);
         }
         catch
         {

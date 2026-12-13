@@ -1,0 +1,7 @@
+# Authenticated capability advertisement
+
+After successful mutual TLS and ALPN, both peers call IpcTlsSession.ExchangeCapabilitiesAsync exactly once, before application frames. Client sends then receives; server receives then sends. 15-second overall deadline; normal frame limits also apply. No unauthenticated advertisement. Failure invalidates the TLS wrapper; the host must close the transport. Existing raw Stream is retained for advanced use; its caller is responsible for respecting negotiation ordering and exclusive I/O.
+
+The message is a length-prefixed UTF-8 JSON frame using the same codec, with exactly two fields: kind "capabilities" and entries (array of up to 256 objects). Each entry has operationId, contractVersion and kind (1 Command, 2 Query, 3 Event, 4 Stream; explicit wire mapping, not assumed Contracts enum ordinals). Canonical IDs, positive versions, unique operation keys, exact fields and duplicate/reserved-property checks. No implicit version fallback.
+
+Each advertisement is directional: it lists operations supported by its sender as a recipient. The returned IpcCapabilitySet allows exact Supports checks. This is not an intersection, a grant of rights, a validated schema, or proof of a registered handler. The application must derive its local list from actual registered handlers and enforce actual receiver-side lookup, schema validation and Authorization on every call. Handler registry integration and enforcement remain pending. No hot updates; reconnect for a new snapshot.
